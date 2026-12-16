@@ -8,7 +8,7 @@ __pycache__/
 dist/
 build/
 
-configs.*
+# configs.*
 
 
 # Virtual environment

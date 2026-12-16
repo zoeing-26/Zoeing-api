@@ -80,7 +80,10 @@ def answer(question, k=None, previous_question="", previous_product_id=None):
         search_query = question
         if references_product and previous_question:
             search_query = f"{question}\nPrevious question: {previous_question}"
-        candidates = list(_nearest_chunks(linked_chunks, search_query, k))
+
+        retrieval_k = (k or cfg.RAG_TOP_K) * 3
+        # candidates = list(_nearest_chunks(linked_chunks, search_query, k))
+        candidates = list(_nearest_chunks(linked_chunks, search_query, retrieval_k))
     if not candidates:
         return {"products": []}
 
@@ -88,9 +91,16 @@ def answer(question, k=None, previous_question="", previous_product_id=None):
         f"[{i}] {chunk.content}\nAvailability: {_availability(chunk.material)}"
         for i, chunk in enumerate(candidates, 1)
     )
+    result_limit = k or cfg.RAG_TOP_K
+    # prompt = (
+    #     f"<context>\n{context}\n</context>\n\n"
+    #     f"Previous question: {previous_question}\nCurrent question: {question}"
+    # )
     prompt = (
-        f"<context>\n{context}\n</context>\n\n"
-        f"Previous question: {previous_question}\nCurrent question: {question}"
+    f"<context>\n{context}\n</context>\n\n"
+    f"Maximum products to return: {result_limit}\n"
+    f"Previous question: {previous_question}\n"
+    f"Current question: {question}"
     )
     if focused:
         prompt += (
@@ -134,7 +144,7 @@ def answer(question, k=None, previous_question="", previous_product_id=None):
             "reason": _format_reason(reason, candidates),
             "url": f"/material/{material.pk}",
         })
-        if focused or single_product:
+        if focused or single_product or len(products) >= result_limit:
             break
     if (focused and (not products or not products[0]["reason"])) or (selection and not products):
         raise InvalidProductSelection("No valid product selection")
