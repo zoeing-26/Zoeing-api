@@ -1,7 +1,23 @@
+import os
+
 from django.db import models
-from pgvector.django import HnswIndex,VectorField
 
 EMBED_DIM = 768
+
+_USE_PGVECTOR = True
+try:
+    if os.getenv("DB_ENGINE", "postgres").lower() == "sqlite":
+        _USE_PGVECTOR = False
+    else:
+        from pgvector.django import HnswIndex, VectorField  # noqa: F401
+except Exception:
+    _USE_PGVECTOR = False
+
+if _USE_PGVECTOR:
+    from pgvector.django import HnswIndex, VectorField
+else:
+    HnswIndex = None
+    VectorField = None
 
 
 class DocChunk(models.Model):
@@ -13,18 +29,25 @@ class DocChunk(models.Model):
     source = models.CharField(max_length=500)
     heading = models.CharField(max_length=500)
     content = models.TextField()
-    embedding = VectorField(dimensions=EMBED_DIM)
+    if _USE_PGVECTOR:
+        embedding = VectorField(dimensions=EMBED_DIM)
+    else:
+        embedding = models.TextField(blank=True, default="")
 
-    class Meta:
-        indexes = [
-            HnswIndex(
-                name = "docchunk_embedding_hnsw",
-                fields = ["embedding"],
-                m=16,
-                ef_construction = 64,
-                opclasses = ["vector_cosine_ops"]
-            )
-        ]
+    if _USE_PGVECTOR:
+        class Meta:
+            indexes = [
+                HnswIndex(
+                    name="docchunk_embedding_hnsw",
+                    fields=["embedding"],
+                    m=16,
+                    ef_construction=64,
+                    opclasses=["vector_cosine_ops"],
+                )
+            ]
+    else:
+        class Meta:
+            pass
 
     def __str__(self):
         return f"{self.source} :: {self.heading}"

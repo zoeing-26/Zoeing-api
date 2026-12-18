@@ -1,14 +1,18 @@
 import time
 import hashlib
+import os
+import json
 
 from django.db import transaction
 
 from v1.models.rag_models import DocChunk
 from v1.models.material_models import Materials
+import configs as cfg
 # from v1.rag.catalog import read_materials
-from v1.rag.llm import embed_documents
+from v1.rag import llm
 
 BATCH = 50
+
 
 def _clean(value) -> str:
     return " ".join(str(value).split()) if value else ""
@@ -61,18 +65,29 @@ def sync_materials_index(log=print, pause=1.0) -> dict:
     if not todo:
         return {"embedded": 0, "unchanged": total}
 
-    # Embed everything first, so a Gemini failure leaves the current index untouched.
+    has_key = bool(cfg.GEMINI_API_KEY)
+
     vectors = []
-    for i in range(0, len(todo), BATCH):
-        vectors += embed_documents([rec["content"] for _, rec in todo[i : i + BATCH]])
-        log(f"  embedded {min(i + BATCH, len(todo))}/{len(todo)}")
-        if i + BATCH < len(todo):
-            time.sleep(pause)  # stay under free-tier requests-per-minute limits
+    if has_key:
+        for i in range(0, len(todo), BATCH):
+            vectors += llm.embed_documents([rec["content"] for _, rec in todo[i : i + BATCH]])
+            log(f"  embedded {min(i + BATCH, len(todo))}/{len(todo)}")
+            if i + BATCH < len(todo):
+                time.sleep(pause)  # stay under free-tier requests-per-minute limits
+    else:
+        vectors = ["" for _ in todo]
 
     with transaction.atomic():
         for (pk, rec), vec in zip(todo, vectors):
+            if isinstance(vec, str):
+                emb = vec
+            else:
+                try:
+                    emb = json.dumps(vec.tolist())
+                except Exception:
+                    emb = json.dumps(vec)
             DocChunk.objects.update_or_create(
-                material_id=pk, defaults={**rec, "embedding": vec}
+                material_id=pk, defaults={**rec, "embedding": emb}
             )
 
     return {"embedded": len(todo), "unchanged": total - len(todo)}
