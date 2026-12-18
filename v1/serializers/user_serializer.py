@@ -31,7 +31,13 @@ class LoginSerializer(serializers.Serializer):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    name = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ['id', 'email', 'company_name', 'date_joined']
+        fields = ['id', 'email', 'name', 'company_name', 'date_joined']
         read_only_fields = ['id', 'date_joined']
+
+    def get_name(self, obj):
+        full = obj.get_full_name().strip()
+        return full or obj.email.split('@')[0]
